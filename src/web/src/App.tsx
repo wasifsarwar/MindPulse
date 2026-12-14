@@ -17,18 +17,9 @@ function App() {
     try {
       const response = await analyzeSurvey(data);
 
-      // Debug logging
-      console.log('=== MindPulse API Response ===');
-      console.log('Risk Level:', response.risk_level);
-      console.log('Provider Contacted:', response.provider_contacted);
-      console.log('Key Concerns:', response.key_concerns);
-      console.log('Full Response:', response);
-      console.log('==============================');
-
       setResult(response);
-    } catch (err) {
+    } catch {
       setError('Unable to connect to MindPulse. Please make sure the server is running.');
-      console.error('Error:', err);
     } finally {
       setIsLoading(false);
     }

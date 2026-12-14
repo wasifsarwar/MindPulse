@@ -35,9 +35,15 @@ User reports concerning patterns (low mood, missed medication, poor sleep). Mind
 ### Backend Setup
 
 1. **Install Dependencies**
+
+   Use Python 3.12 in a virtual environment.
+
    ```bash
    cd src/server
-   pip install -r requirements.txt
+   python3.12 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements.txt
    ```
 
    Optional: For SMS alerts, see [src/server/SMS_SETUP.md](src/server/SMS_SETUP.md)
@@ -65,7 +71,8 @@ Server runs on: http://localhost:8000
 4. **Install Frontend Dependencies**
 ```bash
 cd src/web
-npm install
+# Use Node.js 24
+npm ci
 ```
 
 5. **Start Web App**
@@ -143,6 +150,15 @@ Response:
 - **Comprehensive Logging**: All interactions logged to `src/logs/mindpulse.log`
 
 ## Testing
+
+The offline checks use synthetic inputs and do not require Claude or Twilio credentials. Run these commands from the repository root with dependencies installed and the virtual environment active.
+
+```bash
+(cd src/server && python -m pytest -q tests/test_api_offline.py)
+(cd src/web && npm test && npm run build)
+```
+
+The following manual checks call a running API. Keep SMS disabled during testing.
 
 **Run survey endpoint tests:**
 ```bash

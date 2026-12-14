@@ -1,11 +1,17 @@
-name: Resolve MindPulse dependencies
-on: pull_request
+name: MindPulse checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: src/web
@@ -15,50 +21,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Generate the clean npm lock
-        run: |
-          cat > package.json <<'JSON'
-          {
-            "name": "mindpulse-web",
-            "version": "1.0.0",
-            "private": true,
-            "scripts": {
-              "start": "vite",
-              "build": "tsc --noEmit && vite build",
-              "test": "vitest run"
-            },
-            "dependencies": {
-              "react": "^18.3.1",
-              "react-dom": "^18.3.1"
-            },
-            "devDependencies": {
-              "@testing-library/react": "^16.3.0",
-              "@testing-library/dom": "^10.4.1",
-              "@types/react": "^18.3.0",
-              "@types/react-dom": "^18.3.0",
-              "@vitejs/plugin-react": "^6.3.1",
-              "jsdom": "^31.3.0",
-              "typescript": "^5.9.3",
-              "vite": "^8.4.3",
-              "vitest": "^4.1.12"
-            },
-            "engines": {
-              "node": ">=22.12.0"
-            }
-          }
-          JSON
-          rm package-lock.json
-          npm install --ignore-scripts --package-lock-only --no-audit --no-fund
-          sha256sum package-lock.json
-          gzip -c package-lock.json | base64 -w900 | sed 's/^/LOCKPART /'
-          echo
-          npm ci --ignore-scripts --no-fund --no-audit
-          npm audit
+          node-version-file: src/web/.nvmrc
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: npm run build
+
   server:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: src/server
@@ -69,49 +42,23 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Confirm package use
+      - name: Install server dependencies with CPU-only PyTorch
         run: |
-          git ls-files '*.py'
-          python - <<'PY'
-          import ast, pathlib
-          names = set()
-          for file in pathlib.Path('.').rglob('*.py'):
-              for node in ast.walk(ast.parse(file.read_text())):
-                  if isinstance(node, ast.ImportFrom):
-                      names.add((node.module or '').split('.')[0])
-                  if isinstance(node, ast.Import):
-                      names.update(x.name.split('.')[0] for x in node.names)
-          print('SERVER_IMPORTS', sorted(names))
-          PY
-      - name: Resolve Python wheels and check the environment
+          python -m pip install --upgrade pip
+          python -m pip install --only-binary=:all: uv pip-audit
+          python -m venv "$RUNNER_TEMP/server"
+          source "$RUNNER_TEMP/server/bin/activate"
+          python -m pip install --upgrade pip
+          uv pip install --no-build --torch-backend=cpu -r requirements.txt
+          python -m pip check
+          # Match PyTorch's CPU wheel to its public PyPI release for advisory lookup.
+          uv pip freeze | sed -E 's/^(torch==[^+]+)[+]cpu$/\1/' > "$RUNNER_TEMP/resolved.txt"
+      - name: Check the resolved environment for known vulnerabilities
+        run: pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/resolved.txt" --progress-spinner off
+      - name: Exercise the API and retrieval without external services
+        env:
+          HF_HUB_OFFLINE: '1'
+          ENABLE_SMS_ALERTS: 'False'
         run: |
-          cat > /tmp/server.in <<'REQ'
-          fastapi
-          uvicorn[standard]
-          pydantic
-          pydantic-settings
-          anthropic
-          sentence-transformers
-          numpy
-          pandas
-          python-dotenv
-          httpx
-          loguru
-          twilio
-          requests
-          pytest
-          REQ
-          python -m pip install -q --only-binary=:all: uv pip-audit
-          python -m venv /tmp/server
-          source /tmp/server/bin/activate
-          uv pip install --no-build --torch-backend=cpu -r /tmp/server.in
-          uv pip check
-          python - <<'PY'
-          from importlib.metadata import version
-          for line in open('/tmp/server.in'):
-              name = line.strip()
-              print('RESOLVED', name+'=='+version(name.split('[')[0]))
-          PY
-          uv pip freeze | sed -E 's/^(torch==[^+]+)[+]cpu$/\1/' > /tmp/frozen.txt
-          python -c "from api import create_app; from sentence_transformers import SentenceTransformer; print('Imports OK')"
-          pip-audit --disable-pip --no-deps -r /tmp/frozen.txt --progress-spinner off
+          source "$RUNNER_TEMP/server/bin/activate"
+          python -m pytest -q tests/test_api_offline.py
