@@ -1,17 +1,17 @@
 # API and settings
-fastapi==0.168.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 python-dotenv==1.2.4
 loguru==0.8.0
 
 # Model clients and in-memory retrieval
-anthropic==2.20.0
+anthropic==2.22.0
 sentence-transformers==6.3.0
 numpy==2.5.5
 pandas==3.1.2
-twilio==9.14.0
+twilio==9.14.1
 
 # Offline checks and manual API test clients
 pytest==9.2.0
